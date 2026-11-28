@@ -78,17 +78,17 @@ describe('insecure-2-object (versión corregida)', () => {
 });
 
 describe('insecure-1-object (servidor)', () => {
-  it('escapa el nombre recibido', () => {
-    const send = jest.fn();
-    greet({ body: { username: '<script>1</script>' } } as Request, { send } as unknown as Response);
-    expect(send.mock.calls[0][0]).toContain('&lt;script&gt;');
-    expect(send.mock.calls[0][0]).not.toContain('<script>');
+  it('responde JSON con el nombre escapado', () => {
+    const json = jest.fn();
+    greet({ body: { username: '<script>1</script>' } } as Request, { json } as unknown as Response);
+    expect(json.mock.calls[0][0].message).toContain('&lt;script&gt;');
+    expect(json.mock.calls[0][0].message).not.toContain('<script>');
   });
 
   it('tolera un body vacío', () => {
-    const send = jest.fn();
-    greet({} as Request, { send } as unknown as Response);
-    expect(send).toHaveBeenCalled();
+    const json = jest.fn();
+    greet({} as Request, { json } as unknown as Response);
+    expect(json).toHaveBeenCalledWith({ message: 'Hello ' });
   });
 });
 
