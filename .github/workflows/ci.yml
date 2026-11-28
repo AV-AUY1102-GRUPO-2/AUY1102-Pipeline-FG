@@ -224,10 +224,23 @@ jobs:
   # ------------------------------------------------------------------
   # 7) Publicación en Docker Hub: solo push a develop y SOLO si todo lo anterior pasó
   # ------------------------------------------------------------------
+  secret-scanning:
+    name: GHAS - Secret scanning
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: TruffleHog - buscar secretos en el código y el historial
+        uses: trufflesecurity/trufflehog@main
+        with:
+          extra_args: --results=verified,unknown
+
   publish:
     name: Publicar en Docker Hub
   
-    needs: [test, typecheck, sonarcloud, snyk, codeql, dependency-review, docker-scout]
+    needs: [test, typecheck, sonarcloud, snyk, codeql, dependency-review, docker-scout, secret-scanning]
     # sonarcloud y dependency-review solo corren en PR: en push quedan "skipped" y eso es válido.
     # Cualquier "failure" o "cancelled" aguas arriba cancela el despliegue.
     if: >-
