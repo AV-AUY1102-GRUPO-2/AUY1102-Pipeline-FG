@@ -131,7 +131,7 @@ jobs:
           path: coverage
 
       - name: Análisis SonarCloud (espera el Quality Gate y falla si no pasa)
-        uses: SonarSource/sonarqube-scan-action@v5
+        uses: SonarSource/sonarqube-scan-action@v6
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
