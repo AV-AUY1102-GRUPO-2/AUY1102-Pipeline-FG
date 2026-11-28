@@ -102,6 +102,7 @@ jobs:
           image: local://${{ env.IMAGE_LOCAL }}:scan
           only-severities: critical,high
           exit-code: false
+          write-comment: false
 
       - name: Docker Scout - barrera, falla solo con CVEs críticas
         uses: docker/scout-action@v1
@@ -110,6 +111,7 @@ jobs:
           image: local://${{ env.IMAGE_LOCAL }}:scan
           only-severities: critical
           exit-code: true
+          write-comment: false
   # ------------------------------------------------------------------
   # 3) SonarCloud: análisis estático + Quality Gate (solo en PR)
   # ------------------------------------------------------------------
