@@ -1,0 +1,277 @@
+name: CI/CD
+
+# Se dispara en cada push a develop y en cada pull request a main (master si no lo renombraste)
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE_LOCAL: auy1102-pipeline
+
+jobs:
+  # ------------------------------------------------------------------
+  # 1) Construye la imagen y corre las pruebas unitarias DENTRO del contenedor
+  # ------------------------------------------------------------------
+  test:
+    name: Build + pruebas unitarias en contenedor
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Construir imagen (target test)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: test
+          load: true
+          tags: ${{ env.IMAGE_LOCAL }}:test
+          cache-from: type=gha,scope=test
+          cache-to: type=gha,scope=test,mode=max
+
+      - name: Ejecutar pruebas dentro del contenedor
+        run: |
+          mkdir -p coverage
+          docker run --rm -v "$PWD/coverage:/app/coverage" ${{ env.IMAGE_LOCAL }}:test \
+            npm run test:coverage -- --coverageReporters=lcov --coverageReporters=text
+
+      - name: Guardar cobertura (la usa SonarCloud)
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/lcov.info
+          if-no-files-found: error
+
+  # ------------------------------------------------------------------
+  # 2) Verificación de tipos sobre TODO src/ (incluye src/quality)
+  # ------------------------------------------------------------------
+  typecheck:
+    name: TypeScript (tsc)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx tsc --noEmit
+
+  # ------------------------------------------------------------------
+  # 6) Docker Scout: CVEs de la imagen final
+  # ------------------------------------------------------------------
+  docker-scout:
+    name: Docker Scout
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Construir imagen runtime (sin publicar)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          load: true
+          tags: ${{ env.IMAGE_LOCAL }}:scan
+          cache-from: type=gha,scope=runtime
+          cache-to: type=gha,scope=runtime,mode=max
+
+      - name: Docker Scout - informe de CVEs críticas y altas
+        uses: docker/scout-action@v1
+        with:
+          command: cves
+          image: local://${{ env.IMAGE_LOCAL }}:scan
+          only-severities: critical,high
+          exit-code: false
+          write-comment: false
+
+      - name: Docker Scout - barrera, falla solo con CVEs críticas
+        uses: docker/scout-action@v1
+        with:
+          command: cves
+          image: local://${{ env.IMAGE_LOCAL }}:scan
+          only-severities: critical
+          exit-code: true
+          write-comment: false
+  # ------------------------------------------------------------------
+  # 3) SonarCloud: análisis estático + Quality Gate (solo en PR)
+  # ------------------------------------------------------------------
+  sonarcloud:
+    name: SonarCloud
+    if: github.event_name == 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Sonar necesita el historial completo
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage
+          path: coverage
+
+      - name: Análisis SonarCloud (espera el Quality Gate y falla si no pasa)
+        uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=300
+
+  # ------------------------------------------------------------------
+  # 4) Snyk: código (SAST) y dependencias
+  # ------------------------------------------------------------------
+  snyk:
+    name: Snyk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+
+      - uses: snyk/actions/setup@master
+
+      - name: Snyk Code (análisis estático) - falla con severidad alta o superior
+        run: snyk code test --severity-threshold=high
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+
+      - name: Snyk Open Source (dependencias de producción) - falla con críticas
+        run: snyk test --prod --severity-threshold=critical
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+
+  # ------------------------------------------------------------------
+  # 5) GitHub Advanced Security: CodeQL + revisión de dependencias
+  #    (el escaneo de secretos se activa en Settings > Code security)
+  # ------------------------------------------------------------------
+  codeql:
+    name: GHAS - CodeQL
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          queries: security-extended
+
+      - uses: github/codeql-action/analyze@v3
+        id: analyze
+        with:
+          category: /language:javascript-typescript
+          output: sarif-results
+
+      - name: Bloquear si hay alertas de severidad alta o crítica (CVSS >= 7.0)
+        run: |
+          ls -R sarif-results
+          COUNT=$(jq -s '
+            [ .[] | .runs[] as $run
+              | ([($run.tool.driver.rules // [])[], (($run.tool.extensions // [])[].rules // [])[]]) as $rules
+              | ($run.results // [])[]
+              | . as $r
+              | ($rules | map(select(.id == $r.ruleId)) | first | .properties["security-severity"] // empty | tonumber)
+              | select(. >= 7.0)
+            ] | length' sarif-results/*.sarif)
+          echo "Alertas CodeQL altas/críticas: $COUNT"
+          if [ "$COUNT" -gt 0 ]; then
+            echo "::error::CodeQL encontró $COUNT alerta(s) de severidad alta o crítica"
+            exit 1
+          fi
+
+  dependency-review:
+    name: GHAS - Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+
+
+  # ------------------------------------------------------------------
+  # 7) Publicación en Docker Hub: solo push a develop y SOLO si todo lo anterior pasó
+  # ------------------------------------------------------------------
+  secret-scanning:
+    name: GHAS - Secret scanning
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: TruffleHog - buscar secretos en el código y el historial
+        uses: trufflesecurity/trufflehog@main
+        with:
+          extra_args: --results=verified,unknown
+
+  publish:
+    name: Publicar en Docker Hub
+  
+    needs: [test, typecheck, sonarcloud, snyk, codeql, dependency-review, docker-scout, secret-scanning]
+    # sonarcloud y dependency-review solo corren en PR: en push quedan "skipped" y eso es válido.
+    # Cualquier "failure" o "cancelled" aguas arriba cancela el despliegue.
+    if: >-
+      ${{ always()
+      && github.event_name == 'push'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/auy1102-pipeline
+          tags: |
+            type=raw,value=develop
+            type=sha,format=short
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=runtime
