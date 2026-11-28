@@ -9,10 +9,8 @@ app.use(express.urlencoded({ extended: false }));
 
 export function greet(req: Request, res: Response): void {
   const username = String(req.body?.username ?? '');
-  // La salida se escapa: <script> se muestra como texto, no se ejecuta
-  res.send(
-    `<!doctype html><html><body><p>Hello ${escapeHtml(username)}</p></body></html>`
-  );
+  // Se responde JSON en vez de HTML: el navegador no ejecuta el texto como código
+  res.json({ message: `Hello ${escapeHtml(username)}` });
 }
 
 app.post('/', greet);
