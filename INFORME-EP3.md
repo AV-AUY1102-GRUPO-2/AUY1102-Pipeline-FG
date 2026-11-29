@@ -20,8 +20,13 @@ Trabajamos igual que en la EP2: cada tarea en su propia rama, con un Pull Reques
 
 Creamos un Dockerfile multietapa con cuatro etapas. La etapa base instala las dependencias exactas del lockfile, la etapa test ejecuta las pruebas, la etapa compile transforma el código TypeScript a JavaScript y la etapa runtime es la imagen final, que solo lleva las dependencias de producción y el código compilado. La imagen final se ejecuta con un usuario sin privilegios, actualiza los paquetes del sistema Alpine y no incluye npm, corepack ni yarn, porque para ejecutar el programa basta con Node. Gracias a esto pesa alrededor de 63 MB, frente a los 281 MB de la imagen de pruebas.
 
-![Evidencia 1](evidencias/ep3/Evidencia%201%20Dockerfile%20multietapa.png)
-*Evidencia 1 · Dockerfile multietapa*
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2001%20Dockerfile%20multietapa.png" alt="Evidencia 01">
+  <br>
+  <em>Evidencia 01 · Dockerfile multietapa</em>
+</p>
+
+<br>
 
 ## El workflow y sus disparadores
 
@@ -29,78 +34,153 @@ El workflow está en `.github/workflows/ci.yml` y se ejecuta con cada push a la 
 
 Las claves de Docker Hub, SonarCloud y Snyk no están escritas en el código. Están guardadas como secretos del repositorio, y GitHub nunca muestra su valor. Además, el workflow tiene por defecto solo permiso de lectura, y cuando llegan dos cambios seguidos a la misma rama, cancela la ejecución antigua para no revisar una versión que ya quedó vieja.
 
-![Evidencia 2](evidencias/ep3/Evidencia%202%20disparadores%20del%20workflow.png)
-*Evidencia 2 · Disparadores del workflow*
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2002%20disparadores%20del%20workflow.png" alt="Evidencia 02">
+  <br>
+  <em>Evidencia 02 · Disparadores del workflow</em>
+</p>
 
-![Evidencia 15](evidencias/ep3/Evidencia%2015%20secretos%20configurados%20en%20GitHub.png)
-*Evidencia 15 · Secretos configurados en GitHub*
+<br>
+
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2003%20secretos%20configurados%20en%20GitHub.png" alt="Evidencia 03">
+  <br>
+  <em>Evidencia 03 · Secretos configurados en GitHub</em>
+</p>
+
+<br>
 
 ## Pruebas dentro del contenedor y publicación
 
 El primer job construye la imagen de pruebas y ejecuta Jest dentro de ella, de modo que el código se prueba en el mismo entorno en que se va a distribuir. En la versión final pasan las 31 pruebas de los 11 archivos de prueba, incluidas las 13 que escribió Felipe para el código corregido. El informe de cobertura se guarda para que lo use SonarCloud.
 
-![Evidencia 3](evidencias/ep3/Evidencia%203%20pruebas%20unitarias%20dentro%20del%20contenedor.png)
-*Evidencia 3 · Pruebas unitarias dentro del contenedor*
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2004%20pruebas%20unitarias%20dentro%20del%20contenedor.png" alt="Evidencia 04">
+  <br>
+  <em>Evidencia 04 · Pruebas unitarias dentro del contenedor</em>
+</p>
+
+<br>
 
 El último job publica la imagen en Docker Hub. Solo se ejecuta en un push a develop y solo si ningún control anterior falló. La imagen se sube con dos etiquetas: develop, que siempre apunta a la última versión aprobada, y el código corto del commit, que identifica la versión exacta.
 
-![Evidencia 4](evidencias/ep3/Evidencia%204%20pipeline%20develop%20todo%20en%20verde.png)
-*Evidencia 4 · Pipeline en develop con todos los controles en verde*
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2005%20pipeline%20develop%20todo%20en%20verde.png" alt="Evidencia 05">
+  <br>
+  <em>Evidencia 05 · Pipeline en develop con todos los controles en verde</em>
+</p>
 
-![Evidencia 5](evidencias/ep3/Evidencia%205%20imagen%20publicada%20en%20Docker%20Hub.png)
-*Evidencia 5 · Imagen publicada en Docker Hub*
+<br>
+
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2006%20imagen%20publicada%20en%20Docker%20Hub.png" alt="Evidencia 06">
+  <br>
+  <em>Evidencia 06 · Imagen publicada en Docker Hub</em>
+</p>
+
+<br>
 
 ## SonarCloud y Snyk
 
 SonarCloud revisa la calidad y la seguridad del código y aplica un Quality Gate, que funciona como una nota mínima para el código nuevo. Lo configuramos para que el pipeline espere ese resultado y se detenga si no se aprueba. En el primer Pull Request a main obtuvo nota E en seguridad por un problema de Cross-Site Scripting. Después de corregirlo, el Quality Gate quedó aprobado, sin problemas nuevos y con 98,8 % de cobertura en el código nuevo.
 
-![Evidencia 6](evidencias/ep3/Evidencia%206%20SonarCloud%20Quality%20Gate%20aprobado.png)
-*Evidencia 6 · Quality Gate de SonarCloud aprobado*
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2007%20SonarCloud%20Quality%20Gate%20aprobado.png" alt="Evidencia 07">
+  <br>
+  <em>Evidencia 07 · Quality Gate de SonarCloud aprobado</em>
+</p>
+
+<br>
 
 Snyk revisa nuestro código y detiene el pipeline ante problemas altos o críticos, y también revisa las librerías de producción y lo detiene ante problemas críticos. Al comienzo encontró una clave de API escrita en el código y el mismo Cross-Site Scripting. La clave se movió a una variable de entorno. El Cross-Site Scripting necesitó tres intentos: primero una función propia para escapar el texto, después la librería escape-html y, finalmente, cambiar la respuesta del servidor de HTML a JSON, que el navegador nunca ejecuta como código. Con eso Snyk terminó con cero problemas.
 
-![Evidencia 7](evidencias/ep3/Evidencia%207%20Snyk%20sin%20vulnerabilidades%20altas.png)
-*Evidencia 7 · Snyk sin vulnerabilidades altas*
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2008%20Snyk%20sin%20vulnerabilidades%20altas.png" alt="Evidencia 08">
+  <br>
+  <em>Evidencia 08 · Snyk sin vulnerabilidades altas</em>
+</p>
+
+<br>
 
 ## GitHub Advanced Security
 
 Usamos tres controles de GitHub Advanced Security. CodeQL analiza el código y agregamos un paso que lee sus resultados y detiene el pipeline si hay alertas de severidad alta o crítica. Dependency review revisa en cada Pull Request a main si se agregan librerías vulnerables o con licencias incompatibles, y en el PR final no encontró ninguna. Para el escaneo de secretos usamos TruffleHog, que busca contraseñas y tokens en el código y en todo el historial de commits, y que no encontró ningún secreto.
 
-![Evidencia 8](evidencias/ep3/Evidencia%208%20CodeQL%20y%20Dependency%20review.png)
-*Evidencia 8 · CodeQL y Dependency review*
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2009%20CodeQL%20y%20Dependency%20review.png" alt="Evidencia 09">
+  <br>
+  <em>Evidencia 09 · CodeQL y Dependency review</em>
+</p>
 
-![Evidencia 9](evidencias/ep3/Evidencia%209%20secret%20scanning%20sin%20secretos.png)
-*Evidencia 9 · Secret scanning sin secretos*
+<br>
+
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2010%20secret%20scanning%20sin%20secretos.png" alt="Evidencia 10">
+  <br>
+  <em>Evidencia 10 · Secret scanning sin secretos</em>
+</p>
+
+<br>
 
 ## Docker Scout
 
 Docker Scout revisa la imagen completa: el sistema operativo, Node y cada librería que va dentro. El primer análisis encontró 12 vulnerabilidades. Al actualizar los paquetes de Alpine y quitar npm, corepack y yarn de la imagen final, quedó solo una vulnerabilidad alta, en la librería musl, que todavía no tiene una versión corregida publicada. Como no se puede corregir por ahora, decidimos que Scout informe las vulnerabilidades altas y bloquee el despliegue solo con las críticas. Así el problema queda visible sin detener todo el trabajo, y desaparecerá cuando Alpine publique el parche y se vuelva a construir la imagen.
 
-![Evidencia 10a](evidencias/ep3/Evidencia%2010a%20docker%20scout%20antes%2012%20vulnerabilidades.png)
-*Evidencia 10a · Docker Scout antes de la corrección*
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2011%20docker%20scout%20antes%2012%20vulnerabilidades.png" alt="Evidencia 11">
+  <br>
+  <em>Evidencia 11 · Docker Scout antes de la corrección</em>
+</p>
 
-![Evidencia 10b](evidencias/ep3/Evidencia%2010b%20docker%20scout%20despues%20sin%20criticas.png)
-*Evidencia 10b · Docker Scout después de la corrección*
+<br>
+
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2012%20docker%20scout%20despues%20sin%20criticas.png" alt="Evidencia 12">
+  <br>
+  <em>Evidencia 12 · Docker Scout después de la corrección</em>
+</p>
+
+<br>
 
 ## La barrera de despliegue
 
 La pauta pide interrumpir el despliegue si aparecen problemas críticos, y pudimos verlo funcionar en un caso real. Después de fusionar uno de los intentos de corrección del Cross-Site Scripting, Snyk volvió a detectar el problema, su job quedó en rojo y el job de publicación se omitió, así que no se subió ninguna imagen a Docker Hub. Cuando se corrigió el código, el pipeline volvió a pasar y la imagen se publicó.
 
-![Evidencia 11](evidencias/ep3/Evidencia%2011%20pipeline%20bloquea%20el%20despliegue.png)
-*Evidencia 11 · El pipeline bloquea el despliegue cuando Snyk encuentra un problema*
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2013%20pipeline%20bloquea%20el%20despliegue.png" alt="Evidencia 13">
+  <br>
+  <em>Evidencia 13 · El pipeline bloquea el despliegue cuando Snyk encuentra un problema</em>
+</p>
+
+<br>
 
 ## Entrega final
 
 El Pull Request #29 llevó todo el trabajo de develop a main. En su última ejecución pasaron los nueve controles, incluidos SonarCloud y Dependency review, y después se hizo el merge con 28 commits. El repositorio es público: al ser un fork del repositorio público de Duoc UC, GitHub lo mantiene público automáticamente.
 
-![Evidencia 12](evidencias/ep3/Evidencia%2012%20PR%2029%20con%20todos%20los%20controles%20en%20verde.png)
-*Evidencia 12 · Pull Request #29 con todos los controles en verde*
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2014%20PR%2029%20con%20todos%20los%20controles%20en%20verde.png" alt="Evidencia 14">
+  <br>
+  <em>Evidencia 14 · Pull Request #29 con todos los controles en verde</em>
+</p>
 
-![Evidencia 13](evidencias/ep3/Evidencia%2013%20PR%2029%20fusionado%20en%20main.png)
-*Evidencia 13 · Pull Request #29 fusionado en main*
+<br>
 
-![Evidencia 14](evidencias/ep3/Evidencia%2014%20repositorio%20publico.png)
-*Evidencia 14 · Repositorio público*
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2015%20PR%2029%20fusionado%20en%20main.png" alt="Evidencia 15">
+  <br>
+  <em>Evidencia 15 · Pull Request #29 fusionado en main</em>
+</p>
+
+<br>
+
+<p align="center">
+  <img src="evidencias/ep3/Evidencia%2016%20repositorio%20publico.png" alt="Evidencia 16">
+  <br>
+  <em>Evidencia 16 · Repositorio público</em>
+</p>
+
+<br>
 
 ## Distribución del trabajo
 
