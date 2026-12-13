@@ -1,11 +1,17 @@
 name: CI/CD
 
-# Se dispara en cada push a develop y en cada pull request a main (master si no lo renombraste)
+# Cuándo se ejecuta el pipeline:
+# - push a develop        -> controles + publicación en el entorno staging
+# - pull request a main   -> controles completos (incluye SonarCloud y Dependency review)
+# - pull request a develop -> los mismos controles, para detectar errores antes de integrar
+# - etiqueta de versión vX.Y.Z (release o hotfix) -> controles + pruebas de aceptación
+#                                                    + despliegue a producción con aprobación
 on:
   push:
     branches: [develop]
+    tags: ['v*.*.*']
   pull_request:
-    branches: [main, master]
+    branches: [main, develop]
   workflow_dispatch:
 
 permissions:
@@ -222,7 +228,7 @@ jobs:
 
 
   # ------------------------------------------------------------------
-  # 7) Publicación en Docker Hub: solo push a develop y SOLO si todo lo anterior pasó
+  # 6b) Secret scanning: busca claves y tokens en el código y el historial
   # ------------------------------------------------------------------
   secret-scanning:
     name: GHAS - Secret scanning
@@ -237,18 +243,24 @@ jobs:
         with:
           extra_args: --results=verified,unknown
 
+  # ------------------------------------------------------------------
+  # 7) Despliegue a STAGING: solo push a develop y SOLO si todo lo anterior pasó
+  # ------------------------------------------------------------------
   publish:
-    name: Publicar en Docker Hub
-  
+    name: Publicar en Docker Hub (staging)
     needs: [test, typecheck, sonarcloud, snyk, codeql, dependency-review, docker-scout, secret-scanning]
     # sonarcloud y dependency-review solo corren en PR: en push quedan "skipped" y eso es válido.
     # Cualquier "failure" o "cancelled" aguas arriba cancela el despliegue.
     if: >-
       ${{ always()
       && github.event_name == 'push'
+      && github.ref == 'refs/heads/develop'
       && !contains(needs.*.result, 'failure')
       && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://hub.docker.com/r/joseyovera/auy1102-pipeline/tags
     steps:
       - uses: actions/checkout@v4
 
@@ -275,3 +287,79 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=runtime
+
+  # ------------------------------------------------------------------
+  # 8) Pruebas de aceptación: solo en una versión vX.Y.Z
+  #    Se prueba la imagen FINAL, tal como la usaría un cliente.
+  # ------------------------------------------------------------------
+  acceptance:
+    name: Pruebas de aceptación
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, typecheck, snyk, codeql, docker-scout, secret-scanning]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Construir la imagen final candidata (target runtime)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          load: true
+          tags: ${{ env.IMAGE_LOCAL }}:candidata
+          cache-from: type=gha,scope=runtime
+
+      - name: Ejecutar las pruebas de aceptación dentro de la imagen final
+        run: |
+          docker run --rm -v "$PWD/test/acceptance:/acceptance:ro" \
+            ${{ env.IMAGE_LOCAL }}:candidata node /acceptance/acceptance.js
+
+  # ------------------------------------------------------------------
+  # 9) Despliegue a PRODUCCIÓN (simulado): solo en una versión vX.Y.Z,
+  #    después de las pruebas de aceptación y con la APROBACIÓN manual
+  #    exigida por el entorno "produccion" (Settings > Environments).
+  # ------------------------------------------------------------------
+  deploy-produccion:
+    name: Desplegar en producción
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: acceptance
+    runs-on: ubuntu-latest
+    environment:
+      name: produccion
+      url: https://hub.docker.com/r/joseyovera/auy1102-pipeline/tags
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/auy1102-pipeline
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest
+
+      - name: Publicar la versión en Docker Hub (etiquetas X.Y.Z y latest)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=runtime
+
+      - name: Simular la puesta en producción (levantar el contenedor publicado)
+        run: |
+          IMAGEN="${{ secrets.DOCKERHUB_USERNAME }}/auy1102-pipeline:${{ steps.meta.outputs.version }}"
+          docker pull "$IMAGEN"
+          docker run --rm --name auy1102-produccion "$IMAGEN"
+          echo "Versión ${{ steps.meta.outputs.version }} desplegada en el entorno produccion"
