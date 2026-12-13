@@ -10,7 +10,7 @@ export abstract class NumberValueObject {
   }
 
   isBiggerThan(otherNumber: NumberValueObject): boolean {
-    return this.value > otherNumber.value;
+    return this.value < otherNumber.value;
   }
 
   isSmallerThan(otherNumber: NumberValueObject): boolean {
