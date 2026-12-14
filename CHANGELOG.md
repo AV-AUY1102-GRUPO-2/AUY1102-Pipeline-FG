@@ -8,6 +8,8 @@ Este proyecto sigue el versionado semántico (MAYOR.MENOR.PARCHE). El detalle de
 
 - `DateValueObject` rechazaba las fechas válidas y aceptaba las inválidas, porque la condición de validación estaba invertida. Se corrige la condición y se agregan pruebas unitarias que cubren la validación y la comparación de fechas.
 
+## [1.3.0] - 2026-12-13
+
 ### Agregado
 
 - Despliegue continuo: cada versión `vX.Y.Z` ejecuta las pruebas de aceptación sobre la imagen final y se despliega en el entorno `produccion` después de una aprobación manual.
